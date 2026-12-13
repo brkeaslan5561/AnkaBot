@@ -1206,20 +1206,23 @@ function buildRaidNotificationEmbed(client, raid, player, variant = 'signup') {
     const spacer = { name: '\u200b', value: '\u200b', inline: true };
     const embed = new EmbedBuilder()
         .setColor('#E58A3B')
-        .setTitle(manual ? "Raid'e Eklendiniz!" : '✅')
-        .setDescription(manual
-            ? '*You Have Been Added to a Raid!*\n\n**Bir raid lideri tarafından aşağıdaki organizasyona manuel olarak eklendiniz.**\n*You have been manually added to the following raid by a raid leader.*'
-            : '⚠️ **Raid başlamadan 15 dakika önce hazır olun.**\n*Please be ready 15 minutes before the raid.*\n\n⚠️ **Katılmayan oyuncular yoklamada işaretlenebilir.**\n*Players who do not attend may be marked absent.*')
+        .setTitle(manual ? "Raid'e Eklendiniz!" : '✅ Signup Confirmed')
         .addFields(
             field('Raid', null, String(raid.zindan || raid.zindanKodu || '—')),
+            spacer,
+            spacer,
             field('Tarih', 'Date', dateText),
             field('Saat', 'Time', timeText),
             spacer
         );
     if (manual) {
+        embed.setDescription('*You Have Been Added to a Raid!*\n\n**Bir raid lideri tarafından aşağıdaki organizasyona manuel olarak eklendiniz.**\n*You have been manually added to the following raid by a raid leader.*');
         embed.addFields({ name: '\u200b', value: '**Lütfen raid saatinde hazır olun.**\n*Please be ready at the scheduled raid time.*' });
     } else if (variant !== 'absence') {
-        embed.addFields(field('Kalan', 'Time Left', hasDate ? formatDiscordTimestamp(timestamp, 'R') : '—', false));
+        embed.addFields(
+            field('Kalan', 'Time Left', hasDate ? formatDiscordTimestamp(timestamp, 'R') : '—', false),
+            { name: '\u200b', value: '⚠️ **Raid başlamadan 15 dakika önce hazır olun; katılmayan oyuncular yoklamada işaretlenebilir.**\n*Please be ready 15 minutes before the raid; players who do not attend may be marked absent.*' }
+        );
     }
     const avatar = client.user?.displayAvatarURL?.({ extension: 'png', size: 128, forceStatic: true });
     return embed.setFooter({ text: 'AnkaBot • Raid Notification', ...(avatar ? { iconURL: avatar } : {}) });
