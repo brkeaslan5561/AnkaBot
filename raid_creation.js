@@ -2,7 +2,7 @@ const { randomBytes } = require('node:crypto');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown } = require('discord.js');
 const { validateTimeZone, validateLocale, localeForZone, hourFormat, parseTime, formatLocalTime, localCandidates, timeSnapshot } = require('./raid_time');
 
-// Existing creation stays bilingual; scheduling explicitly requests English.
+// Raid creation and scheduling use English throughout the interactive flow.
 const { t } = require('./localization');
 const translated = (language, key, variables) => t(language, `raid.creation.ui.${key}`, variables);
 const schedulingText = {
@@ -116,11 +116,13 @@ function confirmation(s) {
 function createRaidCreation({ contents, preferences, publish, schedule, canManage, now = () => Date.now() }) {
     const sessions = new Map();
     const errorReply = (i, key) => {
-        const englishOnly = i.commandName === 'schedule' || i.customId?.startsWith('raid_schedule_');
+        const token = i.customId?.split('_')[2];
+        const englishOnly = i.commandName === 'schedule' || i.commandName === 'raid-oluştur' || i.commandName === 'create-raid'
+            || i.customId?.startsWith('raid_schedule_') || sessions.get(token)?.englishOnly;
         return i.reply({ content: englishOnly && key === 'failed' ? 'Failed to schedule raid. Please try again.' : lines(key, { englishOnly, scheduled: englishOnly }), flags: [64] });
     };
     async function handle(i) {
-        const starting = i.isChatInputCommand() && ['raid-oluştur', 'schedule'].includes(i.commandName);
+        const starting = i.isChatInputCommand() && ['raid-oluştur', 'create-raid', 'schedule'].includes(i.commandName);
         if (LEGACY_CREATION_IDS.has(i.customId)) return errorReply(i, 'expired');
         if (!starting && !/^raid_(create|schedule)_/.test(i.customId || '')) return null;
         if ((i.commandName === 'schedule' || i.customId?.startsWith('raid_schedule_')) && !canManage?.(i)) return i.reply({ content: 'You need Manage Server permission to schedule raids.', flags: [64] });
@@ -128,7 +130,7 @@ function createRaidCreation({ contents, preferences, publish, schedule, canManag
             if (!i.guildId) return errorReply(i, 'guild');
             for (const [key, session] of sessions) if (now() - session.created > 30 * 60_000 && !session.busy) sessions.delete(key);
             const preference = preferences.get(i.user.id);
-            const s = { scheduled: i.commandName === 'schedule', englishOnly: i.commandName === 'schedule', token: randomBytes(9).toString('hex'), userId: i.user.id, channelId: i.channelId, guildId: i.guildId, created: now(), stage: 'content',
+            const s = { scheduled: i.commandName === 'schedule', englishOnly: true, token: randomBytes(9).toString('hex'), userId: i.user.id, channelId: i.channelId, guildId: i.guildId, created: now(), stage: 'content',
                 zone: preference?.preferredTimeZone || null, format: preference?.preferredHourFormat || 'auto',
                 locale: preference?.preferredLocale || (i.locale === 'tr' ? 'tr-TR' : i.locale || 'en-GB'), period: 'PM',
                 avatar: i.client?.user?.displayAvatarURL?.({ extension: 'png', size: 64 }) };

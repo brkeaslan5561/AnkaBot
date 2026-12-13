@@ -1198,29 +1198,20 @@ function buildRaidNotificationEmbed(client, raid, player, variant = 'signup') {
     const timestamp = Number(raid.unixZamani);
     const date = new Date(timestamp * 1000);
     const hasDate = timestamp > 0 && Number.isFinite(date.getTime());
-    // unixZamani already represents the organizer's raid time as an instant.
-    // Discord localizes timestamps for each reader; no second UTC+3 conversion.
     const dateText = hasDate ? formatDiscordTimestamp(timestamp, 'D') : '—';
     const timeText = hasDate ? formatDiscordTimestamp(timestamp, 't') : '—';
-    const role = ['tank', 'heal', 'dps', 'yedek'].includes(player.role) ? player.role : null;
-    const roleTr = role ? roleLabel('tr', role) : '—';
-    const roleEn = role ? roleLabel('en', role) : '—';
-    // Field names are always bold in Discord. Put bilingual labels in values
-    // so only the Turkish label is bold and the actual information is regular.
     const field = (tr, en, value, inline = true) => ({
-        name: '\u200b', value: `**${tr}**${en ? ` / ${en}` : ''}\n${value}`.slice(0, 1024), inline
+        name: '\u200b', value: '**' + tr + (en ? ' / ' + en : '') + '**\n' + value, inline
     });
     const spacer = { name: '\u200b', value: '\u200b', inline: true };
     const embed = new EmbedBuilder()
         .setColor('#E58A3B')
-        .setTitle(manual ? "Raid'e Eklendiniz!" : 'Kayıt Başarılı')
+        .setTitle(manual ? "Raid'e Eklendiniz!" : '✅')
         .setDescription(manual
             ? '*You Have Been Added to a Raid!*\n\n**Bir raid lideri tarafından aşağıdaki organizasyona manuel olarak eklendiniz.**\n*You have been manually added to the following raid by a raid leader.*'
-            : '*Signup Confirmed*\n\n**Aşağıdaki organizasyona kaydınız alındı.**\n*Your signup for the following raid has been confirmed.*')
+            : '⚠️ **Raid başlamadan 15 dakika önce hazır olun.**\n*Please be ready 15 minutes before the raid.*\n\n⚠️ **Katılmayan oyuncular yoklamada işaretlenebilir.**\n*Players who do not attend may be marked absent.*')
         .addFields(
             field('Raid', null, String(raid.zindan || raid.zindanKodu || '—')),
-            field('Rol', 'Role', roleTr === roleEn ? roleTr : `${roleTr}\n*${roleEn}*`),
-            spacer,
             field('Tarih', 'Date', dateText),
             field('Saat', 'Time', timeText),
             spacer
@@ -1228,15 +1219,11 @@ function buildRaidNotificationEmbed(client, raid, player, variant = 'signup') {
     if (manual) {
         embed.addFields({ name: '\u200b', value: '**Lütfen raid saatinde hazır olun.**\n*Please be ready at the scheduled raid time.*' });
     } else if (variant !== 'absence') {
-        embed.addFields(
-            field('Kalan', 'Time Left', hasDate ? formatDiscordTimestamp(timestamp, 'R') : '—', false),
-            { name: '\u200b', value: '⚠️ **15 dakika önce hazır olun.**\n*Please be ready 15 minutes early.*\n\n⚠️ **Katılmayan oyuncular yoklamada işaretlenebilir.**\n*No-shows may be marked absent.*' }
-        );
+        embed.addFields(field('Kalan', 'Time Left', hasDate ? formatDiscordTimestamp(timestamp, 'R') : '—', false));
     }
     const avatar = client.user?.displayAvatarURL?.({ extension: 'png', size: 128, forceStatic: true });
     return embed.setFooter({ text: 'AnkaBot • Raid Notification', ...(avatar ? { iconURL: avatar } : {}) });
 }
-
 function buildManualRaidAddEmbed(client, messageId, raid, player) {
     return buildRaidNotificationEmbed(client, raid, player, true);
 }
@@ -1748,7 +1735,7 @@ const raidCreation = createRaidCreation({
         return scheduledConfirmation(raid);
     },
     publish: async (interaction, data, session) => {
-        const raid = newRaidRecord(interaction, data);
+        const raid = newRaidRecord(interaction, data, session.englishOnly);
         // Retain a sent message if persistence fails, so retry saves it instead
         // of publishing another raid. Discord also deduplicates the nonce.
         if (!session.publishedMessage) session.publishedMessage = await sendEmojiSafe(interaction.channel, 'send', {

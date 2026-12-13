@@ -158,7 +158,7 @@
   "raid.plan.recalculate": "Recalculate",
   "raid.plan.draft_heading": "**The {{raidName}} raid/dungeon table is ready. Please review and approve it.**",
   "raid.plan.leader_missing": "⚠️ This legacy raid record has no leader information.",
-  "raid.plan.initial": "**The raid table is ready. Review it and be in game 15 minutes early with the listed assignments.**",
+  "raid.plan.initial": "**Setup is ready. Please check the table and make sure to be in game 15 minutes early with the listed stuff.**",
   "raid.plan.checkpoint": "🔄 **The table was updated due to roster changes. Please review the new assignments.**",
   "raid.plan.kickoff": "🏁 **The final table was updated due to roster changes. Please review it.**",
   "raid.plan.leader_only": "❌ Only the raid leader can change this table.",

@@ -1,14 +1,14 @@
 const { randomBytes } = require('crypto');
 const { EmbedBuilder, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
-const INSTRUCTIONS = 'Gerekirse atamaları düzenleyebilir veya tabloyu yeniden oluşturabilirsiniz. Kadroyu kontrol ettikten sonra onaylayın.\nYou can edit assignments or regenerate the plan if needed. Please review the roster before approving.';
+const INSTRUCTIONS = 'Edit assignments or regenerate the plan if needed. Review the roster before approving.';
 const trim = (value, limit) => {
     const text = String(value ?? '');
     return text.length > limit ? `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : text;
 };
 
 function buildLeaderEmbed(raid, plans, { confirmation = false, error = false, imageName = 'raid-plan.png', title } = {}) {
-    const plan = plans.tr;
+    const plan = plans.en || plans.tr;
     const warningCount = plan.warnings?.length || 0;
     const timestamp = Number(raid.unixZamani);
     const dateText = timestamp > 0 && Number.isFinite(new Date(timestamp * 1000).getTime())
@@ -18,32 +18,32 @@ function buildLeaderEmbed(raid, plans, { confirmation = false, error = false, im
     const embed = new EmbedBuilder().setColor(color)
         .setTitle(trim(String(title || raid.zindan || raid.zindanKodu || 'Raid').replace(/^(.+?)\s+\((.+)\)$/, '$1 — $2'), 256))
         .setDescription(confirmation
-            ? '**Uyarılar mevcut / Warnings detected**\nBu raid planında çözülmemiş uyarılar bulunuyor. Yine de onaylamak istiyor musunuz?\nThis raid plan contains unresolved warnings. Do you still want to approve it?'
-            : 'Raid tablosu hazırlandı. Lütfen kadroyu kontrol ederek onaylayın.\nThe raid plan is ready. Please review the roster and approve it.')
+            ? '**Warnings detected**\nThis raid plan contains unresolved warnings. Do you still want to approve it?'
+            : 'The raid plan is ready. Please review the roster and approve it.')
         .addFields(
-            { name: 'Trial / Zindan', value: trim(raid.zindanKodu && raid.zindanKodu !== 'custom' ? raid.zindanKodu : raid.zindan || '—', 200), inline: true },
-            { name: 'Oyuncular / Players', value: `${plan.rows?.length || 0} / ${plan.capacity || raid.capacity || 10}`, inline: true },
+            { name: 'Trial / Dungeon', value: trim(raid.zindanKodu && raid.zindanKodu !== 'custom' ? raid.zindanKodu : raid.zindan || '—', 200), inline: true },
+            { name: 'Players', value: `${plan.rows?.length || 0} / ${plan.capacity || raid.capacity || 10}`, inline: true },
             { name: '\u200b', value: '\u200b', inline: true },
-            { name: 'Durum / Status', value: raid.planApproved ? 'Onaylandı / Approved' : 'Onay Bekliyor / Pending Approval', inline: true },
-            { name: 'Tarih / Date', value: dateText, inline: true },
+            { name: 'Status', value: raid.planApproved ? 'Approved' : 'Pending Approval', inline: true },
+            { name: 'Date', value: dateText, inline: true },
             { name: '\u200b', value: '\u200b', inline: true }
         )
         .setFooter({ text: INSTRUCTIONS });
     if (imageName) embed.setImage(`attachment://${imageName}`);
-    if (error) embed.addFields({ name: 'Hata / Error', value: 'Kontrol mesajı güncellenemedi. Yenile düğmesiyle tekrar deneyin.\nThe review message could not be updated. Please try Regenerate.' });
+    if (error) embed.addFields({ name: 'Error', value: 'The review message could not be updated. Please try Regenerate.' });
     return embed;
 }
 
 function planActionRow(id, approved = false, confirmation = null, disabled = false) {
     if (confirmation) return new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`raid_plan_confirm_${id}_${confirmation}`).setLabel('Yine de Onayla / Approve Anyway').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`raid_plan_cancel_${id}_${confirmation}`).setLabel('İptal / Cancel').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId(`raid_plan_confirm_${id}_${confirmation}`).setLabel('Approve Anyway').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`raid_plan_cancel_${id}_${confirmation}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary)
     );
     return new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`raid_plan_approve_${id}`).setLabel('Onayla / Approve').setStyle(ButtonStyle.Success).setDisabled(approved || disabled),
-        new ButtonBuilder().setCustomId(`raid_plan_edit_${id}`).setLabel('Düzenle / Edit').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`raid_plan_recalc_${id}`).setLabel('Yenile / Regenerate').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`raid_plan_share_${id}`).setLabel('Paylaş / Share Now').setStyle(ButtonStyle.Primary).setDisabled(disabled)
+        new ButtonBuilder().setCustomId(`raid_plan_approve_${id}`).setLabel('Approve').setStyle(ButtonStyle.Success).setDisabled(approved || disabled),
+        new ButtonBuilder().setCustomId(`raid_plan_edit_${id}`).setLabel('Edit').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`raid_plan_recalc_${id}`).setLabel('Regenerate').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`raid_plan_share_${id}`).setLabel('Share Now').setStyle(ButtonStyle.Primary).setDisabled(disabled)
     );
 }
 
@@ -139,22 +139,22 @@ function createLeaderReview(deps) {
         if (!interaction.customId?.startsWith('raid_plan_') || (!button && !valueSelection)) return null;
         const raid = deps.getRaid(id);
         if (!raid || !deps.canManage(interaction, raid)) {
-            await notify(interaction, 'Bu işlem yalnızca raid liderine açıktır. / Only the raid leader can use this action.');
+            await notify(interaction, 'Only the raid leader can use this action.');
             return true;
         }
         if (deps.isClosed(raid)) {
-            await notify(interaction, 'Raid kapandı; işlem yapılamaz. / This raid is closed.');
+            await notify(interaction, 'This raid is closed.');
             return true;
         }
         if (busy.has(id)) {
-            await notify(interaction, 'İşlem sürüyor, lütfen bekleyin. / An update is in progress; please wait.');
+            await notify(interaction, 'An update is in progress; please wait.');
             return true;
         }
         busy.add(id);
         let review = reviews.get(id);
         try {
             if (button && review && review.message.id !== interaction.message.id) {
-                await notify(interaction, 'Lütfen en son kontrol mesajını kullanın. / Please use the latest review message.');
+                await notify(interaction, 'Please use the latest review message.');
                 return true;
             }
             if (button && !review) {
@@ -175,7 +175,7 @@ function createLeaderReview(deps) {
             if (valueSelection) {
                 const editor = editors.get(id);
                 if (!review || !editor || editor.messageId !== interaction.message.id || editor.userId !== interaction.user.id || editor.fingerprint !== deps.fingerprint(raid)) {
-                    await notify(interaction, 'Düzenleme oturumu güncel değil. Düzenle düğmesini yeniden açın. / This editor is stale. Please open Edit again.');
+                    await notify(interaction, 'This editor is stale. Please open Edit again.');
                     return true;
                 }
                 deps.setAssignment(raid, parts[4], parts[5], interaction.values[0]);
@@ -184,7 +184,7 @@ function createLeaderReview(deps) {
                 deps.save(id, raid);
                 editors.delete(id);
                 await refresh(interaction.client, id, raid);
-                await interaction.editReply({ content: 'Atama kaydedildi; kontrol tablosu güncellendi. / Assignment saved; the review plan was updated.', components: [] });
+                await interaction.editReply({ content: 'Assignment saved; the review plan was updated.', components: [] });
                 return true;
             }
             if (action === 'recalc') {
@@ -199,12 +199,12 @@ function createLeaderReview(deps) {
                 const fingerprint = deps.fingerprint(raid);
                 if (review.fingerprint !== fingerprint || !review.image) {
                     await refresh(interaction.client, id, raid);
-                    await notify(interaction, 'Tablo güncellendi. Kontrol edip Paylaş düğmesine tekrar basın. / The plan was updated. Review it and click Share Now again.');
+                    await notify(interaction, 'The plan was updated. Review it and click Share Now again.');
                     return true;
                 }
                 if (raid.manualPlanFingerprint === fingerprint) {
                     deps.save(id, raid);
-                    await notify(interaction, 'Bu tablo zaten paylaşıldı. / This version of the plan has already been shared.');
+                    await notify(interaction, 'This version of the plan has already been shared.');
                     return true;
                 }
                 const message = await deps.share(interaction.client, id, raid, {
@@ -214,26 +214,26 @@ function createLeaderReview(deps) {
                 raid.manualPlanFingerprint = fingerprint;
                 raid.manualPlanMessageId = message.id;
                 deps.save(id, raid);
-                await notify(interaction, 'Güncel raid tablosu kanalda paylaşıldı. / The current raid plan was shared in the channel.');
+                await notify(interaction, 'The current raid plan was shared in the channel.');
                 return true;
             }
             if (raid.planApproved) {
-                await notify(interaction, 'Bu raid zaten onaylandı. / This raid is already approved.');
+                await notify(interaction, 'This raid is already approved.');
                 return true;
             }
             if (review.fingerprint !== deps.fingerprint(raid)) {
                 await refresh(interaction.client, id, raid);
-                await notify(interaction, 'Tablo güncellendi. Lütfen tekrar kontrol edip onaylayın. / The plan was updated. Please review it again before approving.');
+                await notify(interaction, 'The plan was updated. Please review it again before approving.');
                 return true;
             }
             if (action === 'cancel' || action === 'confirm') {
                 if (!review.confirmation || review.confirmation.token !== parts[4] || review.confirmation.fingerprint !== deps.fingerprint(raid)) {
-                    await notify(interaction, 'Bu onay adımı artık geçerli değil. / This confirmation is no longer valid.');
+                    await notify(interaction, 'This confirmation is no longer valid.');
                     return true;
                 }
                 review.confirmation = null;
                 if (action === 'cancel') { await showState(id, raid, review); return true; }
-            } else if (review.plans.tr.warnings?.length) {
+            } else if ((review.plans.en || review.plans.tr).warnings?.length) {
                 review.confirmation = { token: randomBytes(6).toString('hex'), fingerprint: review.fingerprint };
                 await showState(id, raid, review, true);
                 return true;
@@ -260,7 +260,7 @@ function createLeaderReview(deps) {
                     await review.message.edit({ embeds: [buildLeaderEmbed(raid, review.plans, { error: true, imageName: review.imageName })], components: [planActionRow(id, raid.planApproved, null, true)] });
                 } catch (editError) { console.error('Raid review error edit failed:', editError); }
             }
-            await notify(interaction, 'İşlem tamamlanamadı. Lütfen kontrol mesajını yenileyin. / The operation could not be completed. Please regenerate the review.')
+            await notify(interaction, 'The operation could not be completed. Please regenerate the review.')
                 .catch(replyError => console.error('Raid review error reply failed:', replyError));
             return true;
         } finally { busy.delete(id); }
