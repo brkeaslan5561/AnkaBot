@@ -1200,6 +1200,8 @@ function buildRaidNotificationEmbed(client, raid, player, variant = 'signup') {
     const hasDate = timestamp > 0 && Number.isFinite(date.getTime());
     const dateText = hasDate ? formatDiscordTimestamp(timestamp, 'D') : '—';
     const timeText = hasDate ? formatDiscordTimestamp(timestamp, 't') : '—';
+    const role = ['tank', 'heal', 'dps', 'yedek'].includes(player.role) ? player.role : null;
+    const roleText = role ? roleLabel('tr', role) : '—';
     const field = (tr, en, value, inline = true) => ({
         name: '\u200b', value: '**' + tr + (en ? ' / ' + en : '') + '**\n' + value, inline
     });
@@ -1209,7 +1211,7 @@ function buildRaidNotificationEmbed(client, raid, player, variant = 'signup') {
         .setTitle(manual ? "Raid'e Eklendiniz!" : '✅ Signup Confirmed')
         .addFields(
             field('Raid', null, String(raid.zindan || raid.zindanKodu || '—')),
-            spacer,
+            field('Rol', null, roleText),
             spacer,
             field('Tarih', 'Date', dateText),
             field('Saat', 'Time', timeText),
