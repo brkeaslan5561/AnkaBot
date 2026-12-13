@@ -1002,8 +1002,8 @@ function attendanceRosterSnapshot(raid) {
 }
 
 const attendanceInProgress = new Set();
-const attendanceText = key => `${t('tr', `raid.attendance.ui.${key}`)} / ${t('en', `raid.attendance.ui.${key}`)}`;
-const attendanceLines = key => `**${t('tr', `raid.attendance.ui.${key}`)}**\n*${t('en', `raid.attendance.ui.${key}`)}*`;
+const attendanceText = key => t('en', `raid.attendance.ui.${key}`);
+const attendanceLines = key => t('en', `raid.attendance.ui.${key}`);
 
 function buildAttendanceEmbed(client, raid, roster, { selected = false, page = 0 } = {}) {
     const completed = raid.attendanceCompleted;
@@ -1038,7 +1038,7 @@ function buildAttendanceEmbed(client, raid, roster, { selected = false, page = 0
             list += `${list ? '\n' : ''}${line}`;
             shown++;
         }
-        if (shown < absent.length) list += `\n${t('tr', 'raid.attendance.ui.more', { count: absent.length - shown })}\n*${t('en', 'raid.attendance.ui.more', { count: absent.length - shown })}*`;
+        if (shown < absent.length) list += `\n${t('en', 'raid.attendance.ui.more', { count: absent.length - shown })}`;
         embed.addFields(
             { name: `${attendanceText('absent')}${absent.length ? ` · ${absent.length}` : ''}`, value: selected ? list || attendanceLines('none') : attendanceLines('select') },
             { name: '\u200b', value: attendanceLines('notice') }
@@ -1134,27 +1134,22 @@ async function sendAttendancePrompt(client, messageId, raid) {
 }
 
 function buildAbsenceWarningEmbed(client, player, raid, result) {
-    const consequence = language => {
-        if (result.penaltyTriggered) {
-            return t(language, 'raid.attendance.penalty_triggered', {
-                extra: result.pendingPenalties > 1 ? `\n${language === 'tr' ? 'Toplam bekleyen raid cezanız' : 'Total pending raid penalties'}: **${result.pendingPenalties}**` : ''
-            });
-        }
-        return t(language, 'raid.attendance.penalty_pending', { strikes: result.strikeCount, remaining: 3 - result.strikeCount });
-    };
-    // Existing consequence wording and counters are preserved; only formatting changes.
-    const tr = consequence('tr').replace(/\*\*/g, '').slice(0, 480);
-    const en = consequence('en').replace(/\*\*/g, '').slice(0, 480);
-    return buildRaidNotificationEmbed(client, raid, player, 'absence')
-        .setTitle('Raid Katılım Uyarısı')
-        .setDescription('*Raid Attendance Warning*\n\n**Kayıtlı olduğunuz bu etkinlikte raid lideri tarafından gelmedi olarak işaretlendiniz.**\n*The raid leader marked you as absent from this event after you signed up.*')
+    const consequence = result.penaltyTriggered
+        ? t('en', 'raid.attendance.penalty_triggered', {
+            extra: result.pendingPenalties > 1 ? `\nTotal pending raid penalties: **${result.pendingPenalties}**` : ''
+        })
+        : t('en', 'raid.attendance.penalty_pending', { strikes: result.strikeCount, remaining: 3 - result.strikeCount });
+    const avatar = client.user?.displayAvatarURL?.({ extension: 'png', size: 128, forceStatic: true });
+    return new EmbedBuilder()
+        .setColor('#E58A3B')
+        .setTitle('⚠️ Attendance Warning')
+        .setDescription(`The raid leader marked you absent from **${raid.zindan || raid.zindanKodu || 'this raid'}**.`)
         .addFields(
-            { name: '\u200b', value: `**Durum** / Status\n**${tr}**\n*${en}*` },
-            { name: '\u200b', value: `**Toplam Devamsızlık** / Total Absences\n${String(result.totalAbsences ?? '—').slice(0, 60)}` },
-            { name: '\u200b', value: '**Beklenmedik durumlar yaşanabileceğini anlıyoruz. Raid kadrosunu güvenilir şekilde oluşturabilmek için katılımı takip ediyoruz.**\n*We understand that unexpected situations can occur. We track attendance to organize the raid roster reliably.*' }
-        );
+            { name: 'Your attendance status', value: consequence },
+            { name: 'Total absences', value: String(result.totalAbsences ?? '—').slice(0, 60) }
+        )
+        .setFooter({ text: 'AnkaBot • Raid Attendance', ...(avatar ? { iconURL: avatar } : {}) });
 }
-
 async function sendAbsenceWarning(client, player, raid, result) {
     try {
         const user = await client.users.fetch(player.userId);
@@ -1948,14 +1943,14 @@ async function handleAttendanceInteraction(interaction) {
     const isAttendanceSelect = interaction.isStringSelectMenu() && interaction.customId.startsWith('raid_attendance_absent_');
     const isAttendanceButton = interaction.isButton() && interaction.customId.startsWith('raid_attendance_');
     if (!isAttendanceSelect && !isAttendanceButton) return null;
-    const language = interactionLanguage(interaction);
+    const language = 'en';
 
     const parts = interaction.customId.split('_');
     const action = parts[2];
     const messageId = parts[3];
     const raid = raidHafizasi.get(String(messageId));
     if (!raid || !leaderOwnsRaid(interaction, raid)) {
-        return privateReply(interaction, { content: t(language, 'raid.attendance.leader_only') });
+        return privateReply(interaction, { content: t('en', 'raid.attendance.leader_only') });
     }
     const roster = Array.isArray(raid.attendanceRoster) && raid.attendanceRoster.length
         ? raid.attendanceRoster
