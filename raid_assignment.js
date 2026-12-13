@@ -9,6 +9,15 @@ const {
 const { t } = require('./localization');
 
 const ASSIGNMENT_BASE = 1_000_000;
+const DEVOURERS_PIT_CODES = new Set(['ADP', 'MDP', 'MDPT']);
+const PIT_COMPANION_IDS = ['riotous_rothe', 'portobello', 'spined_devil', 'bruenor_battlehammer', 'sartell', 'drizzt', 'black_death_scorpion', 'etrien', 'tutor', 'flapjack'];
+const PIT_ONLY_COMPANION_IDS = new Set(['riotous_rothe', 'bruenor_battlehammer']);
+const COMPANION_POWERS = ['Weapon Break', 'Dulled Sense', 'Armor Break', 'Slowed Reactions', 'Vulnerability', 'Personal', 'Advantage Nullfication', 'Precision Breaker'];
+
+function isDevourersPit(raid) {
+    const code = String(raid?.zindanKodu || raid?.zindan || '').toUpperCase();
+    return [...DEVOURERS_PIT_CODES].some(value => code === value || code.startsWith(`${value} `) || code.startsWith(`${value} (`));
+}
 
 function roleOf(player) {
     return player.role || player.kayitRolu || player.intendedRole || 'dps';
@@ -21,7 +30,8 @@ function inventoryOf(player, category) {
 
 function owns(player, category, item) {
     const wanted = normalizeName(item.name);
-    return inventoryOf(player, category).some(value => normalizeName(value) === wanted || value === item.id);
+    const aliases = new Set((item.aliases || []).map(normalizeName));
+    return inventoryOf(player, category).some(value => normalizeName(value) === wanted || aliases.has(normalizeName(value)) || value === item.id);
 }
 
 function groupSlots(items) {
@@ -115,12 +125,15 @@ function availableSlots(slots, reserved = []) {
     });
 }
 
-function assignArtifacts(players, reserved = []) {
-    const slots = availableSlots(groupSlots(artifacts), reserved);
+function assignArtifacts(players, reserved = [], devourersPit = false) {
+    const eligible = artifacts.filter(item => item.id !== 'sigil_of_the_paladin' || devourersPit);
+    const slots = availableSlots(groupSlots(eligible), reserved);
     return assignUnique(players, slots, (player, slot, _slotIndex, playerIndex) => {
+        if (slot.items.some(item => item.id === 'sigil_of_the_paladin') && roleOf(player) !== 'heal') return null;
         const candidate = bestOwnedItem(player, 'artifacts', slot, item => artifactScore(player, item, playerIndex));
         if (!candidate) return null;
-        return { item: candidate.item, score: candidate.score };
+        const roleBonus = candidate.item.id === 'sigil_of_the_paladin' ? 1_000_000 : 0;
+        return { item: candidate.item, score: candidate.score + roleBonus };
     });
 }
 
@@ -156,9 +169,12 @@ function assignMounts(players, reserved = []) {
     return result;
 }
 
-function companionSlots(contentType) {
-    const slots = groupSlots(companions);
-    if (contentType === 'trial') {
+function companionSlots(contentType, devourersPit = false) {
+    const eligible = devourersPit
+        ? PIT_COMPANION_IDS.map(id => companions.find(item => item.id === id)).filter(Boolean)
+        : companions.filter(item => !PIT_ONLY_COMPANION_IDS.has(item.id));
+    const slots = groupSlots(eligible);
+    if (contentType === 'trial' && !devourersPit) {
         const blackDeath = companions.find(item => item.id === 'black_death_scorpion');
         slots.push({ id: 'black_death_scorpion_second', group: 'black_death_scorpion', items: [blackDeath], secondCopy: true });
     }
@@ -185,8 +201,8 @@ function companionScore(player, item, slot, contentType, playerIndex) {
     return score;
 }
 
-function assignCompanions(players, contentType, reserved = []) {
-    const slots = availableSlots(companionSlots(contentType), reserved);
+function assignCompanions(players, contentType, reserved = [], devourersPit = false) {
+    const slots = availableSlots(companionSlots(contentType, devourersPit), reserved);
     return assignUnique(players, slots, (player, slot, _slotIndex, playerIndex) => {
         const candidate = bestOwnedItem(
             player,
@@ -243,6 +259,69 @@ function assignAuras(players, contentType) {
     return result;
 }
 
+function applyDevourersPitTemplate(rows, players) {
+    const tanks = players.filter(player => roleOf(player) === 'tank');
+    const healers = players.filter(player => roleOf(player) === 'heal');
+    const dps = players.filter(player => roleOf(player) === 'dps');
+    const setOwned = (row, player, category, ids) => {
+        const values = Array.isArray(ids) ? ids : [ids];
+        const item = values.map(id => (category === 'artifacts' ? artifacts : category === 'mounts' ? mounts : companions).find(entry => entry.id === id))
+            .find(candidate => candidate && owns(player, category, candidate));
+        row[category === 'artifacts' ? 'artifact' : category === 'mounts' ? 'mount' : 'companion'] = item?.name || null;
+    };
+    const rowFor = player => rows.find(row => row.userId === String(player.userId));
+
+    if (tanks[0]) {
+        const row = rowFor(tanks[0]);
+        setOwned(row, tanks[0], 'artifacts', 'heart_of_the_volcano');
+        setOwned(row, tanks[0], 'companions', 'riotous_rothe');
+        row.aura = owns(tanks[0], 'auras', auras.find(item => item.id === 'pack_tactics')) ? 'Pack Tactics' : null;
+    }
+    if (tanks[1]) {
+        const row = rowFor(tanks[1]);
+        setOwned(row, tanks[1], 'artifacts', 'mythallar_fragment');
+        setOwned(row, tanks[1], 'companions', 'portobello');
+        setOwned(row, tanks[1], 'mounts', 'enhanced_cauldron');
+        row.aura = owns(tanks[1], 'auras', auras.find(item => item.id === 'pack_tactics')) ? 'Pack Tactics' : null;
+    }
+
+    const bard = healers.find(player => String(player.klas || player.class || '').toLowerCase().includes('bard'));
+    const paladin = healers.find(player => String(player.klas || player.class || '').toLowerCase().includes('paladin'));
+    if (bard) {
+        const row = rowFor(bard);
+        setOwned(row, bard, 'artifacts', ['dragonbone_blades', 'wyvern_knives']);
+        setOwned(row, bard, 'companions', 'spined_devil');
+        setOwned(row, bard, 'mounts', 'star_angler');
+    }
+    if (paladin) {
+        const row = rowFor(paladin);
+        setOwned(row, paladin, 'artifacts', 'sigil_of_the_paladin');
+        setOwned(row, paladin, 'companions', 'bruenor_battlehammer');
+        setOwned(row, paladin, 'mounts', 'star_angler');
+    }
+
+    const dpsCompanions = ['etrien', 'drizzt', 'black_death_scorpion', 'blue_fire_eye', 'tutor', 'flapjack'];
+    dps.forEach((player, index) => {
+        if (index >= dpsCompanions.length) return;
+        setOwned(rowFor(player), player, 'companions', dpsCompanions[index]);
+    });
+}
+
+function assignCompanionPowers(players, devourersPit) {
+    const byRole = role => players.filter(player => roleOf(player) === role);
+    const tanks = byRole('tank');
+    const healers = byRole('heal');
+    const dps = byRole('dps');
+    const special = { tank: ['Weapon Break', 'Vulnerability'], heal: ['Dulled Sense', 'Personal'], dps: ['Armor Break', 'Armor Break', 'Vulnerability', 'Advantage Nullfication', 'Dulled Sense', 'Slowed Reactions'] };
+    const regular = { tank: ['Armor Break', 'Dulled Sense'], heal: ['Vulnerability', 'Slowed Reactions'], dps: Array(6).fill('Personal') };
+    const rules = devourersPit ? special : regular;
+    const result = new Map();
+    for (const [role, group] of [['tank', tanks], ['heal', healers], ['dps', dps]]) {
+        group.forEach((player, index) => result.set(String(player.userId), rules[role][index] || null));
+    }
+    return result;
+}
+
 function assignmentLimit(category, item, rowRole, contentType) {
     if (!item) return 1;
     if (category === 'mount' && rowRole === 'dps' && item.kind === 'dps') return Number.POSITIVE_INFINITY;
@@ -256,10 +335,11 @@ function categoryInfo(category) {
     if (category === 'mount') return { inventory: 'mounts', catalog: 'mounts' };
     if (category === 'companion') return { inventory: 'companions', catalog: 'companions' };
     if (category === 'aura') return { inventory: 'auras', catalog: 'auras' };
+    if (category === 'companionPower') return { inventory: null, catalog: null };
     return null;
 }
 
-function applyOverrides(plan, overrides, players, contentType, language = 'tr') {
+function applyOverrides(plan, overrides, players, contentType, language = 'tr', devourersPit = false) {
     if (!overrides || typeof overrides !== 'object') return plan;
     const playerMap = new Map(players.map(player => [String(player.userId), player]));
     const rowMap = new Map(plan.rows.map(row => [String(row.userId), row]));
@@ -270,6 +350,7 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr') 
     const protectedTanks = new Set(players
         .filter(player => roleOf(player) === 'tank' && owns(player, 'auras', pack))
         .map(player => String(player.userId)));
+    const firstTankId = players.filter(player => roleOf(player) === 'tank')[0]?.userId;
 
     for (const [userId, categories] of Object.entries(overrides)) {
         const row = rowMap.get(String(userId));
@@ -279,6 +360,22 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr') 
         for (const [category, requestedValue] of Object.entries(categories)) {
             const info = categoryInfo(category);
             if (!info) continue;
+            if (category === 'companionPower') {
+                if (requestedValue === null || requestedValue === '') row.companionPower = null;
+                else if (COMPANION_POWERS.includes(requestedValue)) row.companionPower = requestedValue;
+                else overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                continue;
+            }
+            if (devourersPit) {
+                const flexible = category === 'artifact' && roleOf(player) === 'dps'
+                    || category === 'aura' && roleOf(player) === 'heal'
+                    || category === 'mount' && roleOf(player) === 'tank' && String(userId) === String(firstTankId)
+                    || category === 'companionPower';
+                if (!flexible) {
+                    overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                    continue;
+                }
+            }
             // A tank who owns Pack Tactics must keep it, including after leader overrides.
             if (category === 'aura' && protectedTanks.has(String(userId))) {
                 row.aura = pack.name;
@@ -296,8 +393,20 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr') 
                 overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
                 continue;
             }
+            if (category === 'companion' && devourersPit && !PIT_COMPANION_IDS.includes(item.id)) {
+                overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                continue;
+            }
+            if (category === 'companion' && !devourersPit && PIT_ONLY_COMPANION_IDS.has(item.id)) {
+                overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                continue;
+            }
+            if (category === 'artifact' && item.id === 'sigil_of_the_paladin' && (!devourersPit || roleOf(player) !== 'heal')) {
+                overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                continue;
+            }
 
-            const limit = assignmentLimit(category, item, row.role, contentType);
+            const limit = category === 'companion' && devourersPit ? 1 : assignmentLimit(category, item, row.role, contentType);
             const conflicts = plan.rows.filter(otherRow => {
                 if (otherRow.userId === row.userId || !otherRow[category]) return false;
                 const otherItem = findCatalogItem(info.catalog, otherRow[category]);
@@ -327,8 +436,8 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr') 
         const remaining = players.filter(player => !pinned[category].has(String(player.userId)));
         const reserved = plan.rows.filter(row => pinned[category].has(String(row.userId)) && row[category])
             .map(row => findCatalogItem(info.catalog, row[category])).filter(Boolean);
-        const assignments = category === 'artifact' ? assignArtifacts(remaining, reserved)
-            : category === 'mount' ? assignMounts(remaining, reserved) : assignCompanions(remaining, contentType, reserved);
+        const assignments = category === 'artifact' ? assignArtifacts(remaining, reserved, devourersPit)
+            : category === 'mount' ? assignMounts(remaining, reserved) : assignCompanions(remaining, contentType, reserved, devourersPit);
         for (const row of plan.rows) if (!pinned[category].has(String(row.userId))) row[category] = assignments.get(row.userId) || null;
     }
     for (const { row, category, requestedValue } of displaced.values()) {
@@ -342,6 +451,13 @@ function setRaidOverride(raid, players, userId, category, value) {
     const info = categoryInfo(category);
     const player = players.find(entry => String(entry.userId) === String(userId));
     if (!info || !player) throw new Error('Invalid raid plan assignment');
+    if (category === 'companionPower') {
+        if (value != null && !COMPANION_POWERS.includes(value)) throw new Error('Invalid companion power');
+        raid.planOverrides ||= {};
+        raid.planOverrides[String(userId)] ||= {};
+        raid.planOverrides[String(userId)][category] = value || null;
+        return;
+    }
     const item = value == null ? null : findCatalogItem(info.catalog, value);
     if (value != null && (!item || !owns(player, info.inventory, item))) throw new Error('The player does not own this item');
     raid.planOverrides ||= {};
@@ -374,15 +490,17 @@ function buildWarnings(rows, capacity, overrideWarnings = [], language = 'tr') {
 
 function assignRaid(raid, players, overrides = null, language = 'tr') {
     const contentType = raid.contentType === 'dungeon' ? 'dungeon' : 'trial';
+    const devourersPit = isDevourersPit(raid);
     const capacity = Number(raid.capacity) || (contentType === 'trial' ? 10 : 5);
     const orderedPlayers = [...players]
         .filter(player => player && player.userId)
         .sort((a, b) => (Number(a.sira) || 9999) - (Number(b.sira) || 9999));
 
-    const artifactAssignments = assignArtifacts(orderedPlayers);
+    const artifactAssignments = assignArtifacts(orderedPlayers, [], devourersPit);
     const mountAssignments = assignMounts(orderedPlayers);
-    const companionAssignments = assignCompanions(orderedPlayers, contentType);
+    const companionAssignments = assignCompanions(orderedPlayers, contentType, [], devourersPit);
     const auraAssignments = assignAuras(orderedPlayers, contentType);
+    const companionPowerAssignments = assignCompanionPowers(orderedPlayers, devourersPit);
 
     const rows = orderedPlayers.map(player => ({
         userId: String(player.userId),
@@ -393,8 +511,11 @@ function assignRaid(raid, players, overrides = null, language = 'tr') {
         artifact: artifactAssignments.get(player.userId) || null,
         mount: mountAssignments.get(player.userId) || null,
         companion: companionAssignments.get(player.userId) || null,
+        companionPower: companionPowerAssignments.get(String(player.userId)) || null,
         aura: auraAssignments.get(player.userId) || null
     }));
+
+    if (devourersPit) applyDevourersPitTemplate(rows, orderedPlayers);
 
     const plan = {
         contentType,
@@ -404,7 +525,7 @@ function assignRaid(raid, players, overrides = null, language = 'tr') {
         createdAt: Date.now()
     };
 
-    applyOverrides(plan, overrides, orderedPlayers, contentType, language);
+    applyOverrides(plan, overrides, orderedPlayers, contentType, language, devourersPit);
     plan.warnings = buildWarnings(plan.rows, capacity, plan.overrideWarnings || [], language);
     delete plan.overrideWarnings;
     return plan;
@@ -416,6 +537,7 @@ module.exports = {
     setRaidOverride,
     assignmentLimit,
     buildWarnings,
+    COMPANION_POWERS,
     roleOf,
     inventoryOf
 };

@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { createHash } = require('node:crypto');
 const { selectOptions, findCatalogItem } = require('./raid_catalog');
-const { assignRaid, inventoryOf, setRaidOverride } = require('./raid_assignment');
+const { assignRaid, inventoryOf, setRaidOverride, COMPANION_POWERS } = require('./raid_assignment');
 const { renderRaidTable } = require('./raid_table');
 const { createLeaderReview } = require('./raid_leader');
 const { createRaidCreation } = require('./raid_creation');
@@ -39,6 +39,7 @@ const DRAFT_BEFORE_SECONDS = 30 * 60;
 const FINAL_BEFORE_SECONDS = 15 * 60;
 const CHECKPOINT_BEFORE_SECONDS = 5 * 60;
 const ATTENDANCE_GRACE_SECONDS = 15 * 60;
+const PROFILE_REFRESH_VERSION = 1;
 
 const raidHafizasi = new Map();
 const profilSecimHafizasi = new Map();
@@ -49,7 +50,7 @@ let schedulerTimer = null;
 let schedulerRunning = false;
 
 const DUNGEON_CODES = new Set(['MJS', 'MTIC', 'MLOMD', 'AJS']);
-const TRIAL_CODES = new Set(['MSH', 'MSOD', 'MGZM', 'MZC', 'TOMM', 'ASH']);
+const TRIAL_CODES = new Set(['MSH', 'MSOD', 'MGZM', 'MZC', 'TOMM', 'ASH', 'ADP', 'MDP', 'MDPT']);
 
 const zindanListesi = [
     { label: 'MJS (Master Jotunskar)', value: 'MJS', description: '5 kişilik zindan', contentType: 'dungeon' },
@@ -62,6 +63,9 @@ const zindanListesi = [
     { label: 'MZC (Master Zariel)', value: 'MZC', description: '10 kişilik trial', contentType: 'trial' },
     { label: 'TOMM (Tower of The Mad Mage)', value: 'TOMM', description: '10 kişilik trial', contentType: 'trial' },
     { label: 'ASH (Advanced Soul Harvester)', value: 'ASH', description: '10 kişilik trial', contentType: 'trial' },
+    { label: "ADP (Advanced Devourer's Pit)", value: 'ADP', description: '10 kişilik trial', contentType: 'trial' },
+    { label: "MDP (Master Devourer's Pit)", value: 'MDP', description: '10 kişilik trial', contentType: 'trial' },
+    { label: "MDPT (Master Devourer's Pit Training)", value: 'MDPT', description: '10 kişilik trial', contentType: 'trial' },
     { label: 'Diğer (Kendin Yaz)', value: 'custom', description: 'Özel zindan veya trial adı' }
 ];
 
@@ -220,11 +224,14 @@ function classEmoji(className) {
 
 function normalizeInventory(inventory) {
     const source = inventory || {};
+    const values = category => Array.isArray(source[category])
+        ? source[category].map(value => findCatalogItem(category, value)?.name || value)
+        : [];
     return {
-        artifacts: Array.isArray(source.artifacts) ? [...source.artifacts] : [],
-        mounts: Array.isArray(source.mounts) ? [...source.mounts] : [],
-        companions: Array.isArray(source.companions) ? [...source.companions] : [],
-        auras: Array.isArray(source.auras) ? [...source.auras] : []
+        artifacts: values('artifacts'),
+        mounts: values('mounts'),
+        companions: values('companions'),
+        auras: values('auras')
     };
 }
 
@@ -452,6 +459,10 @@ function getProfile(userId, className) {
     return profile ? deepClone(profile) : null;
 }
 
+function profileRefreshRequested(userId) {
+    return Number(profilVerisi.profiles?.[String(userId)]?._profileRefreshVersion) >= PROFILE_REFRESH_VERSION;
+}
+
 function manualPlayerInventory(raid, userId, className, profile) {
     if (profile) return normalizeInventory(profile.inventory);
     // A repeated manual add must not erase equipment already saved on this
@@ -464,6 +475,7 @@ function manualPlayerInventory(raid, userId, className, profile) {
 function saveProfile(userId, className, inventory) {
     const id = String(userId);
     if (!profilVerisi.profiles[id]) profilVerisi.profiles[id] = {};
+    profilVerisi.profiles[id]._profileRefreshVersion = PROFILE_REFRESH_VERSION;
     profilVerisi.profiles[id][profileClassKey(className)] = {
         className,
         inventory: normalizeInventory(inventory),
@@ -803,13 +815,18 @@ function profileStepPayload(session, category) {
                 ? t(language, 'raid.registration.mount_hint_support')
                 : ''
         : '';
-    return {
-        content: `${t(language, 'raid.registration.profile_title', { className: session.className, step, total: flow.length })}\n${t(language, 'raid.registration.profile_instruction', { category: t(language, `raid.registration.category.${category}`) })}${mountHint}`,
+    const payload = {
+        content: `${t(language, 'raid.registration.profile_title', { className: session.className, step, total: flow.length })}\n${t(language, 'raid.registration.profile_instruction', { category: t(language, `raid.registration.category.${category}`) })}${session.forceProfileRefresh ? `\n${t(language, 'raid.registration.profile_refresh_once')}` : ''}${mountHint}`,
         components: [
             new ActionRowBuilder().addComponents(inventoryMenu(category, session.inventory[category], session.role, language)),
             profileNavigationRow(session, category)
         ]
     };
+    if (category === 'auras') {
+        payload.embeds = [new EmbedBuilder().setColor('#151922').setImage('attachment://profile-aura-guide.png')];
+        payload.files = [new AttachmentBuilder(path.join(__dirname, 'assets', 'raid', 'auras', 'profile-aura-guide.png'), { name: 'profile-aura-guide.png' })];
+    }
+    return payload;
 }
 
 function profileReviewPayload(session) {
@@ -1423,11 +1440,21 @@ function planCategoryMenu(messageId, userId, language = 'tr') {
             { label: t(language, 'raid.table.artifact'), value: 'artifact' },
             { label: t(language, 'raid.table.mount'), value: 'mount' },
             { label: t(language, 'raid.table.companion'), value: 'companion' },
+            { label: t(language, 'raid.table.companion_power'), value: 'companionPower' },
             { label: t(language, 'raid.table.aura'), value: 'aura' }
         );
 }
 
 function planValueMenu(messageId, player, category, language = 'tr') {
+    if (category === 'companionPower') {
+        return new StringSelectMenuBuilder()
+            .setCustomId(`raid_plan_value_${messageId}_${player.userId}_${category}`)
+            .setPlaceholder(t(language, 'raid.plan.value_placeholder'))
+            .addOptions(
+                { label: t(language, 'raid.reserve.empty'), value: NONE_VALUE },
+                ...COMPANION_POWERS.map(value => ({ label: value, value }))
+            );
+    }
     const inventoryKey = { artifact: 'artifacts', mount: 'mounts', companion: 'companions', aura: 'auras' }[category];
     const values = inventoryOf(player, inventoryKey);
     const options = [
@@ -1788,7 +1815,8 @@ async function handleRegistration(interaction) {
             inventory: profile ? normalizeInventory(profile.inventory) : normalizeInventory(),
             language
         };
-        if (profile) return completeRegistration(interaction, session, true);
+        if (profile && profileRefreshRequested(interaction.user.id)) return completeRegistration(interaction, session, true);
+        if (profile) session.forceProfileRefresh = true;
         return startProfileSelection(interaction, session, true);
     }
 

@@ -43,20 +43,34 @@ const PNG_ICON_PATHS = {
     blue_fire_eye: 'companions/blue-fire-eye.png'
 };
 // Remove transparent source padding so these icons fill the same visible area as their peers.
-const TRIMMED_ICONS = new Set(['blue_fire_eye', 'elena', 'demonic_gravehound']);
-const WIDTH = 2560;
+const TRIMMED_ICONS = new Set([
+    'blue_fire_eye', 'elena', 'demonic_gravehound', 'riotous_rothe', 'bruenor_battlehammer',
+    'charm_of_the_serpent', 'sigil_of_the_paladin', 'xeleths_blast_scepter', 'snowtusk',
+    'phantom_panther', 'star_angler', 'tunnel_vision'
+]);
+const WIDTH = 2880;
 const MARGIN = 48;
 const TABLE_WIDTH = WIDTH - MARGIN * 2;
 const HEADER_HEIGHT = 72;
 const GROUP_HEIGHT = 42;
 const ICON_SIZE = 56;
 const CELL_PADDING = 16;
-const COLUMN_WIDTHS = [64, 330, 144, 196, 474, 438, 430, 388];
+const COLUMN_WIDTHS = [64, 330, 144, 196, 474, 438, 430, 320, 388];
 const COLUMN_LABELS = [
     ['#'], ['OYUNCU', 'PLAYER'], ['ROL', 'ROLE'], ['KLAS', 'CLASS'],
-    ['ESER', 'ARTIFACT'], ['BİNEK GÜCÜ', 'MOUNT POWER'], ['YOLDAŞ', 'COMPANION'], ['AURA']
+    ['ESER', 'ARTIFACT'], ['BİNEK GÜCÜ', 'MOUNT POWER'], ['YOLDAŞ', 'COMPANION'], ['COMPANION POWERS'], ['AURA']
 ];
 const GROUP_ROLES = ['tank', 'heal', 'dps', 'dps', 'dps'];
+const COMPANION_POWER_ICONS = {
+    'Weapon Break': 'companion-powers/weapon-break.png',
+    'Dulled Sense': 'companion-powers/dulled-senses.png',
+    'Armor Break': 'companion-powers/armor-break.png',
+    'Slowed Reactions': 'companion-powers/slowed-reactions.png',
+    Vulnerability: 'companion-powers/vulnerability.png',
+    Personal: 'companion-powers/personal.png',
+    'Advantage Nullfication': 'companion-powers/advantage-nullification.png',
+    'Precision Breaker': 'companion-powers/precision-breaker.png'
+};
 let avatarCache = null;
 
 function escapeXml(value) {
@@ -186,11 +200,12 @@ async function buildRaidTableSvg(raid = {}, plan = {}, options = {}) {
         return texts.get(key);
     }
     async function equipment(value, category, column) {
-        const item = findCatalogItem(category, value);
+        const powerPath = category === 'companionPowers' ? COMPANION_POWER_ICONS[value] : null;
+        const item = category === 'companionPowers' ? null : findCatalogItem(category, value);
         const name = item?.name || value || '—';
         let icon = null;
         if (value) {
-            const relativePath = PNG_ICON_PATHS[item?.id] || item?.icon;
+            const relativePath = powerPath || PNG_ICON_PATHS[item?.id] || item?.icon;
             if (!icons.has(relativePath)) icons.set(relativePath, imageDataUri(resolveAssetPath(relativePath), ICON_SIZE, TRIMMED_ICONS.has(item?.id)));
             icon = await icons.get(relativePath);
         }
@@ -207,7 +222,8 @@ async function buildRaidTableSvg(raid = {}, plan = {}, options = {}) {
             await equipment(row?.artifact, 'artifacts', 4),
             await equipment(row?.mount, 'mounts', 5),
             await equipment(row?.companion, 'companions', 6),
-            await equipment(row?.aura, 'auras', 7)
+            await equipment(row?.companionPower, 'companionPowers', 7),
+            await equipment(row?.aura, 'auras', 8)
         ];
         return { ...slot, cells };
     }));

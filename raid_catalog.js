@@ -19,7 +19,9 @@ const artifacts = [
     { id: 'frozen_storytellers_journal', name: "Frozen Storyteller's Journal", group: 'frozen_storytellers_journal', buff: 10, rank: 10, icon: 'artifacts/frozen-storytellers-journal.png' },
     { id: 'lantern_of_revelation', name: 'Lantern of Revelation', group: 'lantern_of_revelation', buff: 10, rank: 11, icon: 'artifacts/lantern-of-revelation.png' },
     { id: 'black_dragons_mark', name: "Black Dragon's Mark", group: 'black_dragons_mark', buff: 10, rank: 12, icon: 'artifacts/black-dragons-mark.png' },
-    { id: 'charm_of_the_serpent', name: 'Charm of the Serpent', group: 'charm_of_the_serpent', buff: 10, rank: 13, icon: null, fallbackEmoji: '🐍' },
+    { id: 'sigil_of_the_paladin', name: 'Sigil of the Paladin', group: 'sigil_of_the_paladin', buff: 10, rank: 12, icon: 'artifacts/sigil-of-the-paladin.png', priorityRoles: ['heal'] },
+    { id: 'arcanists_hungry_hex', name: "Arcanist's Hungry Hex", group: 'arcanists_hungry_hex', buff: 10, rank: 13, icon: 'artifacts/arcanists-hungry-hex.png' },
+    { id: 'charm_of_the_serpent', name: 'Charm of the Serpent', group: 'charm_of_the_serpent', buff: 10, rank: 13, icon: 'artifacts/charm-of-the-serpent.png', fallbackEmoji: '🐍' },
     { id: 'marilith_mask', name: 'Marilith Mask', group: 'marilith_mask', buff: 7.5, rank: 14, icon: 'artifacts/marilith-mask.png' },
     { id: 'grace_of_pelor', name: 'Grace of Pelor', group: 'grace_of_pelor', buff: 7.5, rank: 15, icon: 'artifacts/grace-of-pelor.png' }
 ];
@@ -33,12 +35,14 @@ const mounts = [
     { id: 'eclipse_lion', name: 'Eclipse Lion', group: 'eclipse_lion', kind: 'debuff', rank: 2, icon: 'mounts/eclipse-lion.png' },
     { id: 'rex', name: 'Rex', group: 'rex', kind: 'debuff', rank: 3, icon: 'mounts/trex.png' },
     { id: 'pegasus', name: 'Pegasus', group: 'pegasus', kind: 'debuff', rank: 4, icon: 'mounts/pegasus.png' },
-    { id: 'enhanced_cauldron', name: 'Enhanced Cauldron', group: 'enhanced_cauldron', kind: 'debuff', rank: 5, icon: 'mounts/enhanced-cauldron.png' },
+    { id: 'enhanced_cauldron', name: "Hag's Enchanted Cauldron", aliases: ['Enhanced Cauldron'], group: 'enhanced_cauldron', kind: 'debuff', rank: 5, icon: 'mounts/enhanced-cauldron.png' },
     { id: 'twice_pale', name: 'Twice-Pale', group: 'twice_pale', kind: 'debuff', rank: 6, icon: 'mounts/Twice-pale.png' },
     { id: 'brain_stealer_dragon', name: 'Brain Stealer Dragon', group: 'brain_stealer_dragon', kind: 'debuff', rank: 7, icon: 'mounts/brain-stealer-dragon.png' },
     { id: 'glorious_undead_lion', name: 'Glorious Undead Lion', group: 'glorious_undead_lion', kind: 'debuff', rank: 8, icon: 'mounts/glorious-undead-lion.png' },
     { id: 'red_dragon', name: 'Red Dragon', group: 'red_dragon', kind: 'debuff', rank: 9, icon: 'mounts/red-dragon.png' },
-    { id: 'phantom_panther', name: 'Phantom Panther', group: 'phantom_panther', kind: 'debuff', rank: 10, icon: null, fallbackEmoji: '🐈‍⬛' }
+    { id: 'phantom_panther', name: 'Phantom Panther', group: 'phantom_panther', kind: 'debuff', rank: 10, icon: 'mounts/phantom-panther.png', fallbackEmoji: '🐈‍⬛' },
+    { id: 'star_angler', name: 'Star Angler', group: 'star_angler', kind: 'debuff', rank: 11, icon: 'mounts/star-angler.png' },
+    { id: 'snowtusk', name: 'Snowtusk', group: 'snowtusk', kind: 'debuff', rank: 12, icon: 'mounts/snowtusk.png' }
 ];
 
 const companions = [
@@ -52,13 +56,16 @@ const companions = [
     { id: 'etrien', name: 'Etrien', group: 'harper_or_etrien', rank: 7, icon: 'companions/etrien.png', dpsPriority: true },
     { id: 'minsc', name: 'Minsc', group: 'minsc', rank: 8, icon: 'companions/minsc.png', dpsPriority: true },
     { id: 'blue_fire_eye', name: 'Blue Fire Eye', group: 'blue_fire_eye', rank: 9, icon: 'companions/blue-fire-eye.png', supportPriority: true },
-    { id: 'elena', name: 'Elena', group: 'elena', rank: 10, icon: 'companions/elena.png', dpsPriority: true }
+    { id: 'elena', name: 'Elena', group: 'elena', rank: 10, icon: 'companions/elena.png', dpsPriority: true },
+    { id: 'riotous_rothe', name: 'Riotous Rothê', group: 'riotous_rothe', rank: 11, icon: 'companions/riotous-rothe.png' },
+    { id: 'bruenor_battlehammer', name: 'Bruenor Battlehammer', group: 'bruenor_battlehammer', rank: 12, icon: 'companions/bruenor.png' },
+    { id: 'sartell', name: 'Sartell', group: 'sartell', rank: 13, icon: null }
 ];
 
 const auras = [
-    { id: 'mystic_aura', name: 'Mystic Aura', group: 'mystic_aura', rank: 1, icon: null, fallbackEmoji: '🔮' },
-    { id: 'runic_aura', name: 'Runic Aura', group: 'runic_aura', rank: 2, icon: null, fallbackEmoji: '🔷' },
-    { id: 'pack_tactics', name: 'Pack Tactics', group: 'pack_tactics', rank: 3, icon: null, fallbackEmoji: '🤝' }
+    { id: 'mystic_aura', name: 'Mystic Aura', group: 'mystic_aura', rank: 1, icon: 'auras/mystic-aura.png', fallbackEmoji: '🔮' },
+    { id: 'runic_aura', name: 'Runic Aura', group: 'runic_aura', rank: 2, icon: 'auras/runic-aura.png', fallbackEmoji: '🔷' },
+    { id: 'pack_tactics', name: 'Pack Tactics', group: 'pack_tactics', rank: 3, icon: 'auras/pack-tactics.png', fallbackEmoji: '🤝' }
 ];
 
 const catalog = { artifacts, mounts, companions, auras };
@@ -74,7 +81,7 @@ function normalizeName(value) {
 function findCatalogItem(category, value) {
     const items = catalog[category] || [];
     const normalized = normalizeName(value);
-    return items.find(item => normalizeName(item.name) === normalized || item.id === value) || null;
+    return items.find(item => normalizeName(item.name) === normalized || item.aliases?.some(alias => normalizeName(alias) === normalized) || item.id === value) || null;
 }
 
 function assetPath(item) {
