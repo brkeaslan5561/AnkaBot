@@ -181,12 +181,13 @@ function companionSlots(contentType, devourersPit = false) {
     return slots;
 }
 
-function companionScore(player, item, slot, contentType, playerIndex) {
+function companionScore(player, item, slot, contentType, playerIndex, devourersPit = false) {
     const role = roleOf(player);
     let score = ASSIGNMENT_BASE + (100 - item.rank) * 50 + (100 - playerIndex);
 
     if (role === 'dps' && item.dpsPriority) score += 5_000;
     if (role !== 'dps' && item.supportPriority) score += 5_000;
+    if (devourersPit && role === 'dps' && item.id === 'drizzt') score += 20_000;
 
     if (contentType === 'dungeon') {
         const desired = new Set(['drizzt', 'portobello', 'black_death_scorpion', 'tutor', 'flapjack']);
@@ -208,7 +209,7 @@ function assignCompanions(players, contentType, reserved = [], devourersPit = fa
             player,
             'companions',
             slot,
-            item => companionScore(player, item, slot, contentType, playerIndex)
+            item => companionScore(player, item, slot, contentType, playerIndex, devourersPit)
         );
         if (!candidate) return null;
         return { item: candidate.item, score: candidate.score };
@@ -262,7 +263,6 @@ function assignAuras(players, contentType) {
 function applyDevourersPitTemplate(rows, players) {
     const tanks = players.filter(player => roleOf(player) === 'tank');
     const healers = players.filter(player => roleOf(player) === 'heal');
-    const dps = players.filter(player => roleOf(player) === 'dps');
     const setOwned = (row, player, category, ids) => {
         const values = Array.isArray(ids) ? ids : [ids];
         const item = values.map(id => (category === 'artifacts' ? artifacts : category === 'mounts' ? mounts : companions).find(entry => entry.id === id))
@@ -299,12 +299,6 @@ function applyDevourersPitTemplate(rows, players) {
         setOwned(row, paladin, 'companions', 'bruenor_battlehammer');
         setOwned(row, paladin, 'mounts', 'star_angler');
     }
-
-    const dpsCompanions = ['etrien', 'drizzt', 'black_death_scorpion', 'blue_fire_eye', 'tutor', 'flapjack'];
-    dps.forEach((player, index) => {
-        if (index >= dpsCompanions.length) return;
-        setOwned(rowFor(player), player, 'companions', dpsCompanions[index]);
-    });
 }
 
 function assignCompanionPowers(players, devourersPit) {
@@ -316,6 +310,15 @@ function assignCompanionPowers(players, devourersPit) {
     const regular = { tank: ['Armor Break', 'Dulled Sense'], heal: ['Vulnerability', 'Slowed Reactions'], dps: Array(6).fill('Personal') };
     const rules = devourersPit ? special : regular;
     const result = new Map();
+    if (devourersPit) {
+        tanks.forEach((player, index) => result.set(String(player.userId), special.tank[index] || null));
+        const paladinHealer = healers.find(player => String(player.klas || player.class || '').toLowerCase().includes('paladin'));
+        const otherHealers = healers.filter(player => player !== paladinHealer);
+        otherHealers.forEach((player, index) => result.set(String(player.userId), index === 0 ? 'Dulled Sense' : null));
+        if (paladinHealer) result.set(String(paladinHealer.userId), 'Personal');
+        dps.forEach((player, index) => result.set(String(player.userId), special.dps[index] || null));
+        return result;
+    }
     for (const [role, group] of [['tank', tanks], ['heal', healers], ['dps', dps]]) {
         group.forEach((player, index) => result.set(String(player.userId), rules[role][index] || null));
     }

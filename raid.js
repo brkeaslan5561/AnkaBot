@@ -1403,8 +1403,8 @@ function planPublicationAction(raid, secondsUntil) {
 
 function leaderOwnsRaid(interaction, raid) {
     if (!raid) return false;
-    if (raid.creatorId) return String(raid.creatorId) === String(interaction.user.id);
-    return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+    return String(raid.creatorId || '') === String(interaction.user.id)
+        || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
 }
 
 function planPlayerMenu(messageId, raid, language = 'tr') {
