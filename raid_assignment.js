@@ -10,7 +10,6 @@ const { t } = require('./localization');
 
 const ASSIGNMENT_BASE = 1_000_000;
 const DEVOURERS_PIT_CODES = new Set(['ADP', 'MDP', 'MDPT']);
-const PIT_COMPANION_IDS = ['riotous_rothe', 'portobello', 'spined_devil', 'bruenor_battlehammer', 'sartell', 'drizzt', 'black_death_scorpion', 'etrien', 'tutor', 'flapjack'];
 const PIT_ONLY_COMPANION_IDS = new Set(['riotous_rothe', 'bruenor_battlehammer']);
 const COMPANION_POWERS = ['Weapon Break', 'Dulled Sense', 'Armor Break', 'Slowed Reactions', 'Vulnerability', 'Personal', 'Advantage Nullfication', 'Precision Breaker'];
 
@@ -129,11 +128,19 @@ function assignArtifacts(players, reserved = [], devourersPit = false) {
     const eligible = artifacts.filter(item => item.id !== 'sigil_of_the_paladin' || devourersPit);
     const slots = availableSlots(groupSlots(eligible), reserved);
     return assignUnique(players, slots, (player, slot, _slotIndex, playerIndex) => {
+        // Dragonbone Blades is reserved for the Bard healer in MDP.
+        const bardHealer = devourersPit && roleOf(player) === 'heal'
+            && String(player.klas || player.class || '').toLowerCase().includes('bard');
+        if (devourersPit && !bardHealer && slot.items.some(item => item.id === 'dragonbone_blades')) {
+            slot = { ...slot, items: slot.items.filter(item => item.id !== 'dragonbone_blades') };
+            if (!slot.items.length) return null;
+        }
         if (slot.items.some(item => item.id === 'sigil_of_the_paladin') && roleOf(player) !== 'heal') return null;
         const candidate = bestOwnedItem(player, 'artifacts', slot, item => artifactScore(player, item, playerIndex));
         if (!candidate) return null;
         const roleBonus = candidate.item.id === 'sigil_of_the_paladin' ? 1_000_000 : 0;
-        return { item: candidate.item, score: candidate.score + roleBonus };
+        const bardBladeBonus = candidate.item.id === 'dragonbone_blades' && bardHealer ? 2_000_000 : 0;
+        return { item: candidate.item, score: candidate.score + roleBonus + bardBladeBonus };
     });
 }
 
@@ -156,12 +163,14 @@ function assignMounts(players, reserved = []) {
         .sort((a, b) => a.rank - b.rank)
         .map(item => ({ id: item.group, group: item.group, items: [item] })), reserved);
 
+    const tankMountOrder = ['twice_pale', 'snowtusk', 'swarm', 'red_dragon'];
     const supportAssignments = assignUnique(supportPlayers, supportSlots, (player, slot, _slotIndex, playerIndex) => {
         const item = slot.items[0];
         if (!owns(player, 'mounts', item)) return null;
+        const tankPriority = tankMountOrder.indexOf(item.id);
         return {
             item,
-            score: ASSIGNMENT_BASE + (100 - item.rank) * 100 + (100 - playerIndex)
+            score: ASSIGNMENT_BASE + (roleOf(player) === 'tank' && tankPriority >= 0 ? (tankMountOrder.length - tankPriority) * 100_000 : 0) + (100 - item.rank) * 100 + (100 - playerIndex)
         };
     });
 
@@ -171,7 +180,7 @@ function assignMounts(players, reserved = []) {
 
 function companionSlots(contentType, devourersPit = false) {
     const eligible = devourersPit
-        ? PIT_COMPANION_IDS.map(id => companions.find(item => item.id === id)).filter(Boolean)
+        ? companions
         : companions.filter(item => !PIT_ONLY_COMPANION_IDS.has(item.id));
     const slots = groupSlots(eligible);
     if (contentType === 'trial' && !devourersPit) {
@@ -274,14 +283,11 @@ function applyDevourersPitTemplate(rows, players) {
     if (tanks[0]) {
         const row = rowFor(tanks[0]);
         setOwned(row, tanks[0], 'artifacts', 'heart_of_the_volcano');
-        setOwned(row, tanks[0], 'companions', 'riotous_rothe');
         row.aura = owns(tanks[0], 'auras', auras.find(item => item.id === 'pack_tactics')) ? 'Pack Tactics' : null;
     }
     if (tanks[1]) {
         const row = rowFor(tanks[1]);
         setOwned(row, tanks[1], 'artifacts', 'mythallar_fragment');
-        setOwned(row, tanks[1], 'companions', 'portobello');
-        setOwned(row, tanks[1], 'mounts', 'enhanced_cauldron');
         row.aura = owns(tanks[1], 'auras', auras.find(item => item.id === 'pack_tactics')) ? 'Pack Tactics' : null;
     }
 
@@ -289,7 +295,7 @@ function applyDevourersPitTemplate(rows, players) {
     const paladin = healers.find(player => String(player.klas || player.class || '').toLowerCase().includes('paladin'));
     if (bard) {
         const row = rowFor(bard);
-        setOwned(row, bard, 'artifacts', ['dragonbone_blades', 'wyvern_knives']);
+        setOwned(row, bard, 'artifacts', 'dragonbone_blades');
         setOwned(row, bard, 'companions', 'spined_devil');
         setOwned(row, bard, 'mounts', 'star_angler');
     }
@@ -349,12 +355,6 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr', 
     const overrideWarnings = [];
     const pinned = { artifact: new Set(), mount: new Set(), companion: new Set() };
     const displaced = new Map();
-    const pack = auras.find(item => item.id === 'pack_tactics');
-    const protectedTanks = new Set(players
-        .filter(player => roleOf(player) === 'tank' && owns(player, 'auras', pack))
-        .map(player => String(player.userId)));
-    const firstTankId = players.filter(player => roleOf(player) === 'tank')[0]?.userId;
-
     for (const [userId, categories] of Object.entries(overrides)) {
         const row = rowMap.get(String(userId));
         const player = playerMap.get(String(userId));
@@ -369,23 +369,15 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr', 
                 else overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
                 continue;
             }
-            if (devourersPit) {
-                const flexible = category === 'artifact' && roleOf(player) === 'dps'
-                    || category === 'aura' && roleOf(player) === 'heal'
-                    || category === 'mount' && roleOf(player) === 'tank' && String(userId) === String(firstTankId)
-                    || category === 'companionPower';
-                if (!flexible) {
+            const bardBladesRequired = devourersPit && category === 'artifact'
+                && roleOf(player) === 'heal'
+                && String(player.klas || player.class || '').toLowerCase().includes('bard');
+
+            if (requestedValue === null || requestedValue === '') {
+                if (bardBladesRequired) {
                     overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
                     continue;
                 }
-            }
-            // A tank who owns Pack Tactics must keep it, including after leader overrides.
-            if (category === 'aura' && protectedTanks.has(String(userId))) {
-                row.aura = pack.name;
-                continue;
-            }
-
-            if (requestedValue === null || requestedValue === '') {
                 row[category] = null;
                 pinned[category]?.add(String(userId));
                 continue;
@@ -396,7 +388,12 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr', 
                 overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
                 continue;
             }
-            if (category === 'companion' && devourersPit && !PIT_COMPANION_IDS.includes(item.id)) {
+            if (bardBladesRequired && item.id !== 'dragonbone_blades') {
+                overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
+                continue;
+            }
+            if (category === 'artifact' && devourersPit && item.id === 'dragonbone_blades'
+                && !(roleOf(player) === 'heal' && String(player.klas || player.class || '').toLowerCase().includes('bard'))) {
                 overrideWarnings.push(t(language, 'raid.assignment.override_missing', { player: row.displayName, category }));
                 continue;
             }
@@ -417,8 +414,7 @@ function applyOverrides(plan, overrides, players, contentType, language = 'tr', 
             });
 
             const mustClear = Math.max(0, conflicts.length - limit + 1);
-            const clearable = conflicts.filter(otherRow =>
-                category !== 'aura' || !protectedTanks.has(String(otherRow.userId)));
+            const clearable = conflicts;
             if (clearable.length < mustClear) continue;
             for (let index = 0; index < mustClear; index += 1) {
                 clearable[index][category] = null;
